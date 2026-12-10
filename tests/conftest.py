@@ -49,7 +49,7 @@ def employee_account():
 
 @pytest.fixture
 def moderator_account():
-    email = f"pytest-moderator-{uuid4().hex}@example.com"
+    email = f"pytest-moderator-{uuid4().hex}@example.test"
     password = "Moderator-test-2026!"
 
     with Session(engine) as session:
