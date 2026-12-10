@@ -34,14 +34,25 @@ class RegisterRequest(BaseModel):
 
 
 class LoginRequest(BaseModel):
-    email: EmailStr
+    # Login identifies an existing account; it should accept reserved local-test
+    # domains such as example.test that were created by seed scripts.
+    email: str = Field(min_length=3, max_length=150)
     password: str = Field(min_length=1, max_length=128)
+
+    @field_validator("email")
+    @classmethod
+    def normalize_email(cls, value: str) -> str:
+        value = value.strip()
+        if "@" not in value:
+            raise ValueError("Укажи email в формате name@domain.")
+        return value
 
 
 class AuthUserRead(BaseModel):
     user_id: int
     full_name: str
-    email: EmailStr
+    # Локальный тестовый аккаунт может использовать зарезервированный домен .test.
+    email: str
     role_name: str
 
 
