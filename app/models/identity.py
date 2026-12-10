@@ -26,6 +26,9 @@ class AppUser(Base):
     )
     full_name: Mapped[str] = mapped_column(String(150), nullable=False)
     email: Mapped[str] = mapped_column(String(150), nullable=False, unique=True)
+    # Nullable for accounts created before authentication was added.
+    # New registrations always store a non-plaintext password hash here.
+    password_hash: Mapped[str | None] = mapped_column(String(255), nullable=True)
     role_id: Mapped[int] = mapped_column(
         BigInteger, ForeignKey("role.role_id"), nullable=False
     )

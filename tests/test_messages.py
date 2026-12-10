@@ -1,85 +1,38 @@
-from uuid import uuid4
-
-import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import text
 
-from app.database import engine
 from app.main import app
 
 
-client = TestClient(app)
-
-
-@pytest.fixture
-def employee():
-    email = f"pytest-message-{uuid4().hex}@example.com"
-    response = client.post(
-        "/users",
-        json={"full_name": "Тестовый сотрудник", "email": email},
-    )
-    assert response.status_code == 201, response.text
-
-    user = response.json()
-    yield user
-
-    with engine.begin() as connection:
-        connection.execute(
-            text("DELETE FROM app_user WHERE user_id = :user_id"),
-            {"user_id": user["user_id"]},
-        )
-
-
-@pytest.fixture
-def initiative(employee):
-    response = client.post(
-        "/initiatives",
-        json={
-            "title": f"pytest messages {uuid4().hex[:8]}",
-            "description": "Инициатива для проверки переписки.",
-            "initiative_type": "DISCUSSION",
-            "author_id": employee["user_id"],
-        },
-    )
-    assert response.status_code == 201, response.text
-
-    test_initiative = response.json()
-    yield test_initiative
-
-    initiative_id = test_initiative["initiative_id"]
-    with engine.begin() as connection:
-        for statement in (
-            "DELETE FROM message WHERE initiative_id = :initiative_id",
-            "DELETE FROM initiative_change WHERE initiative_id = :initiative_id",
-            "DELETE FROM discussion WHERE initiative_id = :initiative_id",
-            "DELETE FROM proposal WHERE initiative_id = :initiative_id",
-            "DELETE FROM initiative WHERE initiative_id = :initiative_id",
-        ):
-            connection.execute(
-                text(statement),
-                {"initiative_id": initiative_id},
-            )
-
-
-def test_messages_can_be_created_and_listed_in_order(employee, initiative):
+def test_messages_are_created_in_order_and_sender_comes_from_session(
+    initiative_context,
+):
+    initiative = initiative_context["initiative"]
+    employee = initiative_context["employee"]
+    moderator = initiative_context["moderator"]
+    client = employee["client"]
     initiative_id = initiative["initiative_id"]
+
     first_text = "Предлагаю обсудить эту инициативу."
     second_text = "Хорошая идея, добавлю комментарий."
 
     first_response = client.post(
         f"/initiatives/{initiative_id}/messages",
-        json={"text": first_text, "sender_id": employee["user_id"]},
+        json={
+            "text": first_text,
+            # Endpoint must ignore a client-supplied sender ID.
+            "sender_id": moderator["user_id"],
+        },
     )
     assert first_response.status_code == 201, first_response.text
     first_message = first_response.json()
     assert first_message["text"] == first_text
     assert first_message["initiative_id"] == initiative_id
-    assert first_message["sender_id"] == employee["user_id"]
+    assert first_message["sender_id"] == employee["user"]["user_id"]
     assert first_message["sent_at"]
 
     second_response = client.post(
         f"/initiatives/{initiative_id}/messages",
-        json={"text": second_text, "sender_id": employee["user_id"]},
+        json={"text": second_text},
     )
     assert second_response.status_code == 201, second_response.text
     second_message = second_response.json()
@@ -95,10 +48,13 @@ def test_messages_can_be_created_and_listed_in_order(employee, initiative):
     ]
 
 
-def test_blank_message_is_rejected(employee, initiative):
+def test_blank_message_is_rejected(initiative_context):
+    initiative = initiative_context["initiative"]
+    client = initiative_context["employee"]["client"]
+
     response = client.post(
         f"/initiatives/{initiative['initiative_id']}/messages",
-        json={"text": "   ", "sender_id": employee["user_id"]},
+        json={"text": "   "},
     )
 
     assert response.status_code == 422
@@ -110,11 +66,8 @@ def test_blank_message_is_rejected(employee, initiative):
     assert list_response.json() == []
 
 
-def test_message_requires_an_existing_sender(initiative):
-    response = client.post(
-        f"/initiatives/{initiative['initiative_id']}/messages",
-        json={"text": "Сообщение от неизвестного пользователя.", "sender_id": 999_999_999},
-    )
+def test_message_routes_require_login():
+    with TestClient(app) as client:
+        response = client.get("/initiatives/1/messages")
 
-    assert response.status_code == 404
-    assert response.json()["detail"] == "Автор сообщения не найден."
+    assert response.status_code == 401

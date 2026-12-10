@@ -6,6 +6,7 @@ from pydantic import (
     ConfigDict,
     EmailStr,
     Field,
+    field_validator,
     model_validator,
 )
 
@@ -18,20 +19,30 @@ class RoleRead(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
 
-class UserCreate(BaseModel):
+class RegisterRequest(BaseModel):
     full_name: str = Field(min_length=2, max_length=150)
     email: EmailStr
+    password: str = Field(min_length=8, max_length=128)
 
-    model_config = ConfigDict(str_strip_whitespace=True)
+    @field_validator("full_name")
+    @classmethod
+    def normalize_full_name(cls, value: str) -> str:
+        value = value.strip()
+        if len(value) < 2:
+            raise ValueError("Укажи имя длиной не менее двух символов.")
+        return value
 
 
-class UserRead(BaseModel):
+class LoginRequest(BaseModel):
+    email: EmailStr
+    password: str = Field(min_length=1, max_length=128)
+
+
+class AuthUserRead(BaseModel):
     user_id: int
     full_name: str
     email: EmailStr
-    role_id: int
-
-    model_config = ConfigDict(from_attributes=True)
+    role_name: str
 
 
 class InitiativeCreate(BaseModel):
@@ -39,7 +50,6 @@ class InitiativeCreate(BaseModel):
     description: str = Field(min_length=1)
     expected_result: str | None = None
     initiative_type: Literal["DISCUSSION", "PROPOSAL"]
-    author_id: int = Field(gt=0)
 
     model_config = ConfigDict(str_strip_whitespace=True)
 
@@ -65,10 +75,13 @@ class InitiativeRead(BaseModel):
 
 class InitiativeTypeUpdate(BaseModel):
     initiative_type: Literal["DISCUSSION", "PROPOSAL"]
-    changed_by_user_id: int = Field(gt=0)
     expected_result: str | None = None
 
     model_config = ConfigDict(str_strip_whitespace=True)
+
+
+class StatusUpdate(BaseModel):
+    status: Literal["рассматривается", "сделано", "отклонено"]
 
 
 class InitiativeChangeRead(BaseModel):
@@ -81,12 +94,10 @@ class InitiativeChangeRead(BaseModel):
     changed_at: datetime
 
     model_config = ConfigDict(from_attributes=True)
-class StatusUpdate(BaseModel):
-    status: Literal["рассматривается", "сделано", "отклонено"]
-    changed_by_user_id: int = Field(gt=0)
+
+
 class MessageCreate(BaseModel):
     text: str = Field(min_length=1)
-    sender_id: int = Field(gt=0)
 
     model_config = ConfigDict(str_strip_whitespace=True)
 
